@@ -28,6 +28,7 @@
   "scripts": {
     "build": "rimraf dist && rollup -c",
     "dev": "rollup -w -c",
+    "test": "node test/hilbert.test.js",
     "prepare": "npm run build"
   },
   "files": [
