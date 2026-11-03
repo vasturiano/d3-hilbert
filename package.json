@@ -1,6 +1,6 @@
 {
   "name": "d3-hilbert",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "D3 layout to visualize distance variables using a continuous Hilbert space-filling space.",
   "keywords": [
     "d3",
