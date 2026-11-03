@@ -14,7 +14,20 @@ export default function() {
       }
     }
 
-    // Note: this function will start breaking down for n > 2^26 (MAX_SAFE_INTEGER = 2^53)
+    function rotBigInt(n, xy, rx, ry) {
+      if (ry === 0n) {
+        if (rx === 1n) {
+          xy[0] = n - 1n - xy[0];
+          xy[1] = n - 1n - xy[1];
+        }
+
+        const x = xy[0];
+        xy[0] = xy[1];
+        xy[1] = x;
+      }
+    }
+
+    // Number-based bitwise operations are only safe through order 26. For higher use the bigint equivalent methods.
     // x,y: cell coordinates, n: sqrt of num cells (square side size)
     function point2Distance(x, y, n) {
       const xy = [x, y];
@@ -49,9 +62,40 @@ export default function() {
       return xy;
     }
 
+    function point2DistanceBigInt(x, y, n) {
+      const xy = [x, y];
+      let d = 0n;
+
+      for (let s = n / 2n; s >= 1n; s /= 2n) {
+        const rx = (xy[0] & s) > 0n ? 1n : 0n;
+        const ry = (xy[1] & s) > 0n ? 1n : 0n;
+        d += s * s * ((3n * rx) ^ ry);
+        rotBigInt(s, xy, rx, ry);
+      }
+      return d;
+    }
+
+    function distance2PointBigInt(d, n) {
+      const xy = [0n, 0n];
+      let t = d;
+
+      for (let s = 1n; s < n; s *= 2n) {
+        const rx = 1n & (t / 2n);
+        const ry = 1n & (t ^ rx);
+        rotBigInt(s, xy, rx, ry);
+
+        xy[0] += s * rx;
+        xy[1] += s * ry;
+        t /= 4n;
+      }
+      return xy;
+    }
+
     return {
       point2Distance: point2Distance,
-      distance2Point: distance2Point
+      distance2Point: distance2Point,
+      point2DistanceBigInt: point2DistanceBigInt,
+      distance2PointBigInt: distance2PointBigInt
     };
   })();
 
@@ -66,7 +110,7 @@ export default function() {
     return hilbertLayout;
   };
 
-  // Note: Maximum safe order is 26, due to JS numbers upper-boundary of 53 bits
+  // Orders above 26 use BigInt distances; returned cell coordinates become BigInts above order 53.
   // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/MAX_SAFE_INTEGER
   hilbertLayout.order = function(_) {
     if (!arguments.length) return order;
@@ -91,6 +135,31 @@ export default function() {
   };
 
   hilbertLayout.getValAtXY = function(x, y) {
+    if (order > 26 || typeof x === 'bigint' || typeof y === 'bigint') {
+      validateBigIntOrder(order);
+      const n = 1n << BigInt(order);
+      const xy = [x, y].map(function(coord) {
+        if (typeof coord === 'bigint') {
+          if (!Number.isInteger(canvasWidth) || canvasWidth <= 0) {
+            throw new TypeError('BigInt coordinates require a positive integer canvasWidth.');
+          }
+
+          const numerator = coord * n;
+          const denominator = BigInt(canvasWidth);
+          let cell = numerator / denominator;
+          if (numerator < 0n && numerator % denominator) cell -= 1n;
+          return cell;
+        }
+
+        const cell = Math.floor(Number(coord) * Math.pow(2, order) / canvasWidth);
+        if (!Number.isFinite(cell)) {
+          throw new TypeError('Number coordinates must map to a finite cell coordinate.');
+        }
+        return BigInt(cell);
+      });
+      return hilbert.point2DistanceBigInt(xy[0], xy[1], n);
+    }
+
     const n = Math.pow(2, order);
     const xy = [x, y].map(function(coord) {
       return Math.floor(coord * n / canvasWidth);
@@ -99,6 +168,19 @@ export default function() {
   };
 
   hilbertLayout.getXyAtVal = function (val) {
+    if (order > 26 || typeof val === 'bigint') {
+      validateBigIntOrder(order);
+      const distance = toBigInt(val, 'value');
+      const maxPos = 1n << BigInt(2 * order);
+      if (distance > maxPos || distance < 0n) {
+        console.error('Value is outside hilbert space boundaries.');
+        return null;
+      }
+
+      const xy = hilbert.distance2PointBigInt(distance, 1n << BigInt(order));
+      return order <= 53 ? xy.map(Number) : xy;
+    }
+
     if (val > Math.pow(4, order) || val < 0) {
       console.error('Value is outside hilbert space boundaries.');
       return null;
@@ -112,6 +194,9 @@ export default function() {
   //
 
   function getHilbertPath(start, length, order, sideSize, simplifyCurves) {
+    if (order > 26 || typeof start === 'bigint' || typeof length === 'bigint') {
+      return getBigIntHilbertPath(start, length, order, sideSize, simplifyCurves);
+    }
 
     if (simplifyCurves) {
       // Adjust resolution
@@ -165,5 +250,110 @@ export default function() {
       startCell: startCell,
       pathVertices: vertices
     };
+  }
+
+  function getBigIntHilbertPath(start, length, order, sideSize, simplifyCurves) {
+    validateBigIntOrder(order);
+    validateRangeValue(start, 'start');
+    validateRangeValue(length, 'length');
+
+    if (simplifyCurves) {
+      while (!isInteger(start) || !isInteger(length)) {
+        start = multiplyByFour(start);
+        length = multiplyByFour(length);
+        if ((typeof start !== 'bigint' && !Number.isFinite(start)) ||
+            (typeof length !== 'bigint' && !Number.isFinite(length))) {
+          throw new TypeError('Range values cannot be represented as integers.');
+        }
+        order += 1;
+      }
+
+      while (isDivisibleByFour(start) && isDivisibleByFour(length) && order > 0) {
+        start = divideByFour(start);
+        length = divideByFour(length);
+        order -= 1;
+      }
+    }
+
+    validateBigIntOrder(order);
+    start = toBigInt(start, 'start');
+    length = toBigInt(length, 'length');
+
+    const maxPos = 1n << BigInt(2 * order);
+    if (start > maxPos) start = maxPos;
+    const remaining = maxPos - start;
+    if (length > remaining) length = remaining;
+
+    const nSide = 1n << BigInt(order);
+    const cellWidth = sideSize / Math.pow(2, order);
+    const toOutputPoint = function(point) {
+      return order <= 53 ? point.map(Number) : point;
+    };
+    const startCell = toOutputPoint(hilbert.distance2PointBigInt(start, nSide));
+    const vertices = [];
+    let prevPnt = hilbert.distance2PointBigInt(start, nSide);
+
+    for (let i = 1n; i < length; i++) {
+      const pnt = hilbert.distance2PointBigInt(start + i, nSide);
+      vertices.push(
+        pnt[0] > prevPnt[0]
+          ? 'R'
+          : (pnt[0] < prevPnt[0]
+            ? 'L'
+            : (pnt[1] > prevPnt[1]
+              ? 'D'
+              : 'U'
+            )
+          )
+      );
+
+      prevPnt = pnt;
+    }
+
+    return {
+      cellWidth: cellWidth,
+      startCell: startCell,
+      pathVertices: vertices
+    };
+  }
+
+  function validateBigIntOrder(order) {
+    if (!Number.isSafeInteger(order) || order < 0) {
+      throw new RangeError('BigInt Hilbert operations require a non-negative integer order.');
+    }
+  }
+
+  function validateRangeValue(value, name) {
+    if (typeof value === 'bigint') return;
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new TypeError(name + ' must be a finite Number or BigInt.');
+    }
+    if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+      throw new TypeError(name + ' must be a safe integer when provided as a Number.');
+    }
+  }
+
+  function toBigInt(value, name) {
+    if (typeof value === 'bigint') return value;
+    if (!Number.isSafeInteger(value)) {
+      throw new TypeError(name + ' must be a safe integer when provided as a Number.');
+    }
+    return BigInt(value);
+  }
+
+  function isInteger(value) {
+    return typeof value === 'bigint' || Number.isInteger(value);
+  }
+
+  function multiplyByFour(value) {
+    return typeof value === 'bigint' ? value * 4n : value * 4;
+  }
+
+  function isDivisibleByFour(value) {
+    return typeof value === 'bigint' ? value % 4n === 0n : value % 4 === 0;
+  }
+
+  function divideByFour(value) {
+    return typeof value === 'bigint' ? value / 4n : value / 4;
   }
 }
