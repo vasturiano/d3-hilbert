@@ -16,7 +16,9 @@
   "unpkg": "dist/d3-hilbert.min.js",
   "main": "dist/d3-hilbert.mjs",
   "module": "dist/d3-hilbert.mjs",
+  "types": "dist/d3-hilbert.d.ts",
   "exports": {
+    "types": "./dist/d3-hilbert.d.ts",
     "umd": "./dist/d3-hilbert.min.js",
     "default": "./dist/d3-hilbert.mjs"
   },
@@ -36,14 +38,17 @@
   ],
   "dependencies": {},
   "devDependencies": {
-    "@babel/core": "^8.0.7",
+    "@babel/core": "^8.1.0",
     "@babel/preset-env": "^8.0.7",
     "@rollup/plugin-babel": "^7.1.0",
     "@rollup/plugin-commonjs": "^29.0.3",
     "@rollup/plugin-node-resolve": "^16.0.3",
-    "@rollup/plugin-terser": "^1.0.0",
+    "@rollup/plugin-terser": "^1.0.2",
+    "@typescript/typescript6": "^6.0.2",
     "rimraf": "^6.1.3",
-    "rollup": "^4.64.6"
+    "rollup": "^4.67.4",
+    "rollup-plugin-dts": "^6.5.1",
+    "typescript": "^7.0.2"
   },
   "engines": {
     "node": ">=12"
